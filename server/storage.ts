@@ -14,7 +14,8 @@ export interface IStorage {
   deleteSession(token: string): Promise<void>;
   createMessage(message: InsertMessage): Promise<Message>;
   getMessagesByRecipient(recipient: string): Promise<Message[]>;
-  markMessageDelivered(messageId: string): Promise<void>;
+  getMessagesForUser(username: string): Promise<Message[]>;
+  markMessageDelivered(filename: string): Promise<void>;
   deleteMessage(messageId: string): Promise<void>;
   sessionStore: session.Store;
 }
@@ -94,8 +95,14 @@ export class MemStorage implements IStorage {
     );
   }
 
-  async markMessageDelivered(messageId: string): Promise<void> {
-    const message = Array.from(this.messages.values()).find(msg => msg.messageId === messageId);
+  async getMessagesForUser(username: string): Promise<Message[]> {
+    return Array.from(this.messages.values()).filter(
+      (msg) => msg.recipient === username
+    );
+  }
+
+  async markMessageDelivered(filename: string): Promise<void> {
+    const message = Array.from(this.messages.values()).find(msg => msg.filename === filename);
     if (message) {
       message.delivered = true;
       this.messages.set(message.id, message);

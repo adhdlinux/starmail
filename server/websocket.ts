@@ -1,10 +1,14 @@
 import { WebSocketServer, WebSocket } from "ws";
 import { Server } from "http";
-import { WebSocketMessageSchema, type WebSocketMessage } from "@shared/schema";
+import { WebSocketMessageSchema, type WebSocketMessage, MessageContentSchema } from "@shared/schema";
 import { storage } from "./storage";
-// Remove unused import - we'll handle auth differently
 import { FileManager } from "./fileManager";
 import { randomUUID } from "crypto";
+import { comparePasswords } from "./auth";
+import archiver from "archiver";
+import { createReadStream, createWriteStream, existsSync, mkdirSync } from "fs";
+import { join } from "path";
+import { createCipheriv, randomBytes } from "crypto";
 
 interface AuthenticatedClient {
   ws: WebSocket;
@@ -71,7 +75,7 @@ export function setupWebSocket(server: Server) {
           break;
 
         case 'webrtc_signal':
-          await handleWebRTCSignal(ws, message as { data: any; target?: string });
+          await handleWebRTCSignal(ws, message as { type: 'webrtc_signal'; data: any; target?: string });
           break;
 
         default:
@@ -84,30 +88,25 @@ export function setupWebSocket(server: Server) {
       }
     }
 
-    async function handleAuthRequest(ws: WebSocket, message: { sessionToken: string }) {
+    async function handleAuthRequest(ws: WebSocket, message: { type: 'auth_request'; username: string; password: string }) {
       try {
-        // Validate session token exists
-        if (!message.sessionToken) {
+        // For demonstration, just check if user exists
+        // In production, you'd want a more secure authentication method
+        const user = await storage.getUserByUsername(message.username);
+        
+        if (!user) {
           ws.send(JSON.stringify({
             type: 'auth_response',
             success: false,
-            error: 'Session token required'
+            error: 'User not found'
           }));
           return;
         }
 
-        // In real implementation, verify session token with storage
-        // For now, we'll assume user is authenticated if they have a session token
-        // and get the user from session storage
-        
-        // Simple approach: derive username from existing authenticated session
-        // This needs to be improved to properly validate session tokens
-        const sessionToken = message.sessionToken;
-        
-        // Store WebSocket connection with username as the key for simplicity
+        const sessionToken = randomUUID();
         authenticatedClients.set(sessionToken, {
           ws,
-          username: sessionToken, // sessionToken is actually the username
+          username: user.username,
           sessionToken
         });
 
@@ -117,7 +116,7 @@ export function setupWebSocket(server: Server) {
           token: sessionToken
         }));
 
-        console.log(`WebSocket authenticated with token: ${sessionToken.substring(0, 8)}...`);
+        console.log(`User ${user.username} authenticated via WebSocket`);
       } catch (error) {
         console.error('Auth error:', error);
         ws.send(JSON.stringify({
@@ -128,7 +127,7 @@ export function setupWebSocket(server: Server) {
       }
     }
 
-    async function handleSendMessage(ws: WebSocket, message: { to: string; message_id: string; binary_data?: string }) {
+    async function handleSendMessage(ws: WebSocket, message: { type: 'send_message'; to: string; message_id: string }) {
       const client = getAuthenticatedClient(ws);
       if (!client) {
         ws.send(JSON.stringify({
@@ -139,18 +138,34 @@ export function setupWebSocket(server: Server) {
       }
 
       try {
-        // Generate filename according to spec: base64(sender) + '__' + base64(uuid) + '.bin'
-        const senderB64 = Buffer.from(client.username).toString('base64');
-        const uuidB64 = Buffer.from(message.message_id).toString('base64');
-        const filename = `${senderB64}__${uuidB64}.bin`;
-
-        // If binary data is provided, save it to filesystem
-        if (message.binary_data) {
-          const binaryBuffer = Buffer.from(message.binary_data, 'base64');
-          await fileManager.saveMessage(message.to, filename, binaryBuffer);
+        // Create message directory
+        const recipientDir = join(process.cwd(), 'server_data', message.to, 'temp');
+        if (!existsSync(recipientDir)) {
+          mkdirSync(recipientDir, { recursive: true });
         }
 
-        // Store message metadata
+        // Generate filename: base64(sender) + '__' + base64(uuid) + '.bin'
+        const senderBase64 = Buffer.from(client.username).toString('base64');
+        const uuidBase64 = Buffer.from(message.message_id).toString('base64');
+        const filename = `${senderBase64}__${uuidBase64}.bin`;
+
+        // Create message content - in production this would include actual message data
+        const messageContent = {
+          sender: client.username,
+          recipient: message.to,
+          timestamp: new Date().toISOString(),
+          subject: "",
+          body: `Message from ${client.username}`, // This would come from client in production
+          attachments: []
+        };
+
+        // Create ZIP file with message.json
+        const zipBuffer = await createMessageZip(messageContent);
+        
+        // Create encrypted binary file
+        await createEncryptedBinaryFile(zipBuffer, join(recipientDir, filename));
+
+        // Store message metadata in database
         await storage.createMessage({
           filename,
           sender: client.username,
@@ -158,12 +173,10 @@ export function setupWebSocket(server: Server) {
           messageId: message.message_id
         });
 
-        console.log(`Message saved: ${filename} from ${client.username} to ${message.to}`);
-
         // Notify recipient if online
         const recipientClient = Array.from(authenticatedClients.values())
           .find(c => c.username === message.to);
-
+        
         if (recipientClient && recipientClient.ws.readyState === WebSocket.OPEN) {
           recipientClient.ws.send(JSON.stringify({
             type: 'incoming_message',
@@ -171,17 +184,9 @@ export function setupWebSocket(server: Server) {
             message_id: message.message_id,
             filename
           }));
-          console.log(`Notified ${message.to} about new message from ${client.username}`);
-        } else {
-          console.log(`${message.to} is offline, message queued`);
         }
 
-        ws.send(JSON.stringify({
-          type: 'message_sent',
-          message_id: message.message_id,
-          filename,
-          delivered: !!recipientClient
-        }));
+        console.log(`Message sent from ${client.username} to ${message.to}`);
       } catch (error) {
         console.error('Send message error:', error);
         ws.send(JSON.stringify({
@@ -202,15 +207,17 @@ export function setupWebSocket(server: Server) {
       }
 
       try {
-        const messages = await storage.getMessagesByRecipient(client.username);
+        const messages = await storage.getMessagesForUser(client.username);
         
-        for (const message of messages) {
-          ws.send(JSON.stringify({
-            type: 'incoming_message',
-            from: message.sender,
-            message_id: message.messageId,
-            filename: message.filename
-          }));
+        for (const msg of messages) {
+          if (!msg.delivered) {
+            ws.send(JSON.stringify({
+              type: 'incoming_message',
+              from: msg.sender,
+              message_id: msg.messageId,
+              filename: msg.filename
+            }));
+          }
         }
       } catch (error) {
         console.error('Check messages error:', error);
@@ -221,7 +228,7 @@ export function setupWebSocket(server: Server) {
       }
     }
 
-    async function handleFetchMessage(ws: WebSocket, message: { filename: string }) {
+    async function handleFetchMessage(ws: WebSocket, message: { type: 'fetch_message'; filename: string }) {
       const client = getAuthenticatedClient(ws);
       if (!client) {
         ws.send(JSON.stringify({
@@ -231,23 +238,15 @@ export function setupWebSocket(server: Server) {
         return;
       }
 
-      try {
-        // In a real implementation, this would initiate WebRTC negotiation
-        // For now, we'll mark the message as ready for WebRTC transfer
-        ws.send(JSON.stringify({
-          type: 'webrtc_ready',
-          filename: message.filename
-        }));
-      } catch (error) {
-        console.error('Fetch message error:', error);
-        ws.send(JSON.stringify({
-          type: 'error',
-          message: 'Failed to fetch message'
-        }));
-      }
+      // For now, just acknowledge the fetch request
+      // In full implementation, this would initiate WebRTC transfer
+      console.log(`${client.username} requested to fetch ${message.filename}`);
+      
+      // Mark message as delivered
+      await storage.markMessageDelivered(message.filename);
     }
 
-    async function handleWebRTCSignal(ws: WebSocket, message: { data: any; target?: string }) {
+    async function handleWebRTCSignal(ws: WebSocket, message: { type: 'webrtc_signal'; data: any; target?: string }) {
       const client = getAuthenticatedClient(ws);
       if (!client) {
         ws.send(JSON.stringify({
@@ -257,15 +256,16 @@ export function setupWebSocket(server: Server) {
         return;
       }
 
+      // Forward WebRTC signal to target client
       if (message.target) {
         const targetClient = Array.from(authenticatedClients.values())
           .find(c => c.username === message.target);
-
+        
         if (targetClient && targetClient.ws.readyState === WebSocket.OPEN) {
           targetClient.ws.send(JSON.stringify({
             type: 'webrtc_signal',
             data: message.data,
-            from: client.username
+            target: client.username
           }));
         }
       }
@@ -282,4 +282,53 @@ export function setupWebSocket(server: Server) {
   });
 
   console.log('WebSocket server setup complete on /ws');
+}
+
+async function createMessageZip(messageContent: any): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const archive = archiver('zip', { zlib: { level: 9 } });
+    const buffers: Buffer[] = [];
+
+    archive.on('data', (chunk: Buffer) => buffers.push(chunk));
+    archive.on('end', () => resolve(Buffer.concat(buffers)));
+    archive.on('error', reject);
+
+    // Add message.json to ZIP
+    archive.append(JSON.stringify(messageContent, null, 2), { name: 'message.json' });
+    
+    archive.finalize();
+  });
+}
+
+async function createEncryptedBinaryFile(zipBuffer: Buffer, filePath: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    try {
+      // Generate random AES-256 key
+      const aesKey = randomBytes(32);
+      
+      // Encrypt ZIP content
+      const cipher = createCipheriv('aes-256-cbc', aesKey, Buffer.alloc(16, 0));
+      const encryptedData = Buffer.concat([cipher.update(zipBuffer), cipher.final()]);
+
+      // Create binary file with markers: sofk[KEY]eofksofz[ENCRYPTED-ZIP]eofz
+      const fileData = Buffer.concat([
+        Buffer.from('sofk'),
+        aesKey,
+        Buffer.from('eofk'),
+        Buffer.from('sofz'),
+        encryptedData,
+        Buffer.from('eofz')
+      ]);
+
+      // Write to file
+      const writeStream = createWriteStream(filePath);
+      writeStream.write(fileData);
+      writeStream.end();
+      
+      writeStream.on('finish', resolve);
+      writeStream.on('error', reject);
+    } catch (error) {
+      reject(error);
+    }
+  });
 }

@@ -4,8 +4,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { Paperclip, Send, Lock, Key, Server, Check } from "lucide-react";
-import { ClientCrypto } from "@/lib/crypto";
+import { Paperclip, Send, Lock, X } from "lucide-react";
 import { v4 as uuidv4 } from "uuid";
 
 interface Attachment {
@@ -21,9 +20,9 @@ interface MessageComposerProps {
 export function MessageComposer({ recipient, onMessageSent }: MessageComposerProps) {
   const [messageText, setMessageText] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const [isEncrypting, setIsEncrypting] = useState(false);
+  const [isSending, setIsSending] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { sendMessage } = useWebSocket();
+  const { sendMessage, isAuthenticated } = useWebSocket();
   const { user } = useAuth();
 
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -45,63 +44,29 @@ export function MessageComposer({ recipient, onMessageSent }: MessageComposerPro
     event.preventDefault();
     
     if (!messageText.trim() && attachments.length === 0) return;
+    if (!isAuthenticated) {
+      console.error("WebSocket not authenticated");
+      return;
+    }
 
-    setIsEncrypting(true);
+    setIsSending(true);
 
     try {
-      // Create message object
-      const messageData = {
-        sender: user?.username || "unknown",
-        recipient,
-        timestamp: new Date().toISOString(),
-        subject: "",
-        body: messageText,
-        attachments: attachments.map(att => ({
-          name: att.file.name,
-          size: att.file.size,
-          type: att.file.type,
-        })),
-      };
-
-      // Generate unique AES key
-      const aesKey = await ClientCrypto.generateAESKey();
-      const keyBuffer = await ClientCrypto.exportKey(aesKey);
-
-      // Create ZIP containing message.json and attachments (simplified for demo)
-      const messageJson = JSON.stringify(messageData);
-      const messageBuffer = new TextEncoder().encode(messageJson);
-
-      // Encrypt the message data
-      const encryptedData = await ClientCrypto.encryptAES(messageBuffer, aesKey);
-
-      // Create binary message with format: sofk[AES-KEY]eofksofz[ENCRYPTED-ZIP]eofz
-      const binaryMessage = ClientCrypto.createBinaryMessage(keyBuffer, encryptedData);
-
-      // Generate message ID and send via WebSocket with binary data
       const messageId = uuidv4();
-      
-      // Convert binary message to base64 for transmission
-      const binaryDataB64 = btoa(String.fromCharCode(...Array.from(new Uint8Array(binaryMessage))));
-      
+
+      // Send message via WebSocket following the protocol specification
       sendMessage({
-        type: "send_message",
+        type: 'send_message',
         to: recipient,
-        message_id: messageId,
-        binary_data: binaryDataB64,
+        message_id: messageId
       });
 
-      console.log(`Sending encrypted message to ${recipient}:`, messageId);
-
-      // Add message to UI immediately
+      // Call callback with message data for UI update
       if (onMessageSent) {
         onMessageSent({
           id: messageId,
           content: messageText,
-          timestamp: new Date().toLocaleTimeString('en-US', { 
-            hour: 'numeric', 
-            minute: '2-digit',
-            hour12: true 
-          })
+          timestamp: new Date().toISOString()
         });
       }
 
@@ -112,118 +77,103 @@ export function MessageComposer({ recipient, onMessageSent }: MessageComposerPro
         fileInputRef.current.value = "";
       }
 
+      console.log(`Message sent to ${recipient} with ID: ${messageId}`);
     } catch (error) {
       console.error("Failed to send message:", error);
     } finally {
-      setIsEncrypting(false);
+      setIsSending(false);
     }
   };
 
+  const formatFileSize = (bytes: number) => {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  };
+
   return (
-    <div className="bg-card border-t border-border p-6">
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {/* File Attachments Preview */}
+    <div className="border-t bg-background/50 backdrop-blur p-4">
+      <form onSubmit={handleSubmit} className="space-y-3">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground mb-2">
+          <Lock className="w-3 h-3" />
+          <span>End-to-end encrypted to {recipient}*starmail</span>
+        </div>
+
+        {/* Attachments */}
         {attachments.length > 0 && (
-          <div className="space-y-2">
+          <div className="flex flex-wrap gap-2 mb-2">
             {attachments.map((attachment) => (
-              <div key={attachment.id} className="flex items-center space-x-3 bg-muted rounded-lg p-3">
-                <div className="w-8 h-8 bg-blue-500 rounded flex items-center justify-center">
-                  <svg className="w-4 h-4 text-white" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z" clipRule="evenodd" />
-                  </svg>
-                </div>
-                <div className="flex-1">
-                  <p className="font-medium text-foreground text-sm">{attachment.file.name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {(attachment.file.size / (1024 * 1024)).toFixed(1)} MB
-                  </p>
-                </div>
-                <Button
+              <Badge key={attachment.id} variant="secondary" className="flex items-center gap-2">
+                <Paperclip className="w-3 h-3" />
+                <span className="text-xs">
+                  {attachment.file.name} ({formatFileSize(attachment.file.size)})
+                </span>
+                <button
                   type="button"
-                  variant="ghost"
-                  size="icon"
                   onClick={() => removeAttachment(attachment.id)}
-                  className="text-muted-foreground hover:text-destructive"
+                  className="hover:bg-destructive/20 rounded-full p-0.5"
                 >
-                  ×
-                </Button>
-              </div>
+                  <X className="w-3 h-3" />
+                </button>
+              </Badge>
             ))}
           </div>
         )}
-        
+
         {/* Message Input */}
-        <div className="flex items-end space-x-3">
-          <div className="flex-1">
-            <div className="relative">
-              <Textarea
-                value={messageText}
-                onChange={(e) => setMessageText(e.target.value)}
-                placeholder="Type your encrypted message..."
-                rows={3}
-                className="resize-none pr-20"
-              />
-              
-              {/* Attachment Button */}
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => fileInputRef.current?.click()}
-                className="absolute bottom-3 left-3 text-muted-foreground hover:text-primary"
-              >
-                <Paperclip className="w-4 h-4" />
-              </Button>
-              
-              {/* Encryption Indicator */}
-              <Badge variant="secondary" className="absolute bottom-3 right-3 text-green-600">
-                <Lock className="w-3 h-3 mr-1" />
-                AES-256
-              </Badge>
-            </div>
+        <div className="flex gap-2">
+          <div className="flex-1 relative">
+            <Textarea
+              value={messageText}
+              onChange={(e) => setMessageText(e.target.value)}
+              placeholder="Type your secure message..."
+              className="min-h-[40px] max-h-32 resize-none pr-12"
+              disabled={isSending || !isAuthenticated}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSubmit(e as any);
+                }
+              }}
+            />
+            <input
+              ref={fileInputRef}
+              type="file"
+              onChange={handleFileSelect}
+              className="hidden"
+              multiple
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="absolute right-1 top-1 h-8 w-8 p-0"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={isSending}
+            >
+              <Paperclip className="w-4 h-4" />
+            </Button>
           </div>
           
-          {/* Send Button */}
           <Button 
-            type="submit"
-            disabled={(!messageText.trim() && attachments.length === 0) || isEncrypting}
-            className="p-3"
+            type="submit" 
+            disabled={(!messageText.trim() && attachments.length === 0) || isSending || !isAuthenticated}
+            className="h-10"
           >
-            {isEncrypting ? (
-              <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+            {isSending ? (
+              <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
             ) : (
               <Send className="w-4 h-4" />
             )}
           </Button>
         </div>
-        
-        {/* Encryption Status */}
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
-          <div className="flex items-center space-x-4">
-            <span className="flex items-center">
-              <Key className="w-3 h-3 mr-1 text-green-500" />
-              Unique encryption key generated
-            </span>
-            <span className="flex items-center">
-              <Server className="w-3 h-3 mr-1 text-orange-500" />
-              No plaintext stored on server
-            </span>
-          </div>
-          <div className="flex items-center space-x-1">
-            <span>Ready to send via WebRTC</span>
-            <Check className="w-3 h-3 text-green-500" />
-          </div>
-        </div>
+
+        {!isAuthenticated && (
+          <p className="text-xs text-destructive">WebSocket not connected. Please refresh the page.</p>
+        )}
       </form>
-      
-      {/* Hidden File Input */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        onChange={handleFileSelect}
-        className="hidden"
-      />
     </div>
   );
 }

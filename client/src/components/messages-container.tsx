@@ -39,7 +39,7 @@ interface MessagesContainerProps {
 
 export function MessagesContainer({ conversation, messages, setMessages }: MessagesContainerProps) {
   const { user } = useAuth();
-  const { lastMessage } = useWebSocket();
+  const { lastMessage, sendMessage } = useWebSocket();
 
   // Handle incoming WebSocket messages
   useEffect(() => {
