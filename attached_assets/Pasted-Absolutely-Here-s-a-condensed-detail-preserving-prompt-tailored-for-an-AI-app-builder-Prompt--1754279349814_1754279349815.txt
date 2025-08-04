@@ -1,0 +1,63 @@
+Absolutely. Here’s a condensed, detail-preserving prompt tailored for an AI app builder:
+
+⸻
+
+Prompt:
+
+Build a secure, domainless messaging app called StarMail. Users are identified as username*starmail, but only the username is handled internally.
+
+Clients authenticate over WebSocket using:
+
+{ "type": "auth_request", "username": "bob", "password": "hashed-password" }
+
+and receive:
+
+{ "type": "auth_response", "success": true, "token": "sessiontoken123" }
+
+Messages are ZIP files containing message.json (with sender, recipient, timestamp, subject, body, and attachment metadata) and any file attachments. Each message is encrypted using a unique 32-byte AES-256 key.
+
+The .bin file structure is:
+
+sofk[AES-KEY (raw)]eofksofz[ENCRYPTED-ZIP]eofz
+
+No base64 encoding — raw binary only.
+
+Filename format:
+
+base64(sender_username) + '__' + base64(uuid) + '.bin'
+
+Example: amlt__dXVpZC0xMjM0LWFiY2Q=.bin
+
+Server stores messages under:
+
+/server_data/<recipient>/temp/<filename>.bin
+
+Send flow: authenticated sender notifies server with:
+
+{ "type": "send_message", "to": "bob", "message_id": "uuid-1234-abcd" }
+
+Server saves the .bin file accordingly.
+
+Receive flow: authenticated recipient sends:
+
+{ "type": "check_messages" }
+
+Server responds with:
+
+{ "type": "incoming_message", "from": "jim", "message_id": "uuid-1234-abcd", "filename": "amlt__dXVpZC0xMjM0LWFiY2Q=.bin" }
+
+Client requests the file with:
+
+{ "type": "fetch_message", "filename": "amlt__..." }
+
+A WebRTC connection is then negotiated via webrtc_signal messages over WebSocket. Once established, the .bin file is transferred via raw binary channel.
+
+On the client, the AES key and encrypted ZIP are extracted from the .bin using the sofk/eofk and sofz/eofz markers. The ZIP is decrypted, message is rendered, and attachments are displayed.
+
+Messages are deleted server-side after successful delivery. No unencrypted message content is ever stored server-side. Only filenames are visible.
+
+WebSocket message types include: auth_request, auth_response, send_message, check_messages, incoming_message, fetch_message, webrtc_signal.
+
+⸻
+
+Let me know if you want a version scoped just to backend, frontend, or WebRTC delivery logic.
