@@ -71,6 +71,41 @@ export function MessagesContainer({ conversation, messages, setMessages }: Messa
             });
           }
           break;
+          
+        case 'message_content':
+          // Update message with decrypted content
+          const messageIndex = messages.findIndex(msg => 
+            msg.id && lastMessage.filename.includes(msg.id.replace(/-/g, ''))
+          );
+          if (messageIndex !== -1) {
+            const updatedMessages = [...messages];
+            updatedMessages[messageIndex] = {
+              ...updatedMessages[messageIndex],
+              content: lastMessage.content.body,
+              isEncrypted: false,
+              webrtc: {
+                isDecrypted: true,
+                transferProgress: 100
+              }
+            };
+            setMessages(updatedMessages);
+            console.log('Message decrypted and updated in UI');
+          }
+          break;
+          
+        case 'message_sent':
+          // Update message delivery status
+          const sentMessageIndex = messages.findIndex(msg => msg.id === lastMessage.message_id);
+          if (sentMessageIndex !== -1) {
+            const updatedMessages = [...messages];
+            updatedMessages[sentMessageIndex] = {
+              ...updatedMessages[sentMessageIndex],
+              isDelivered: lastMessage.delivered
+            };
+            setMessages(updatedMessages);
+            console.log(`Message ${lastMessage.message_id} delivery status: ${lastMessage.delivered ? 'delivered' : 'queued'}`);
+          }
+          break;
       }
     }
   }, [lastMessage, conversation.username, messages, setMessages, sendMessage]);

@@ -70,6 +70,7 @@ export const WebSocketMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("send_message"),
     to: z.string(),
     message_id: z.string(),
+    body: z.string().optional(),
   }),
   z.object({
     type: z.literal("check_messages"),
@@ -88,6 +89,21 @@ export const WebSocketMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("webrtc_signal"),
     data: z.any(),
     target: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal("message_sent"),
+    message_id: z.string(),
+    delivered: z.boolean(),
+  }),
+  z.object({
+    type: z.literal("message_content"),
+    filename: z.string(),
+    content: z.object({
+      sender: z.string(),
+      body: z.string(),
+      timestamp: z.string(),
+      attachments: z.array(z.any()).optional(),
+    }),
   }),
   z.object({
     type: z.literal("error"),

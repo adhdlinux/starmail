@@ -58,7 +58,8 @@ export function MessageComposer({ recipient, onMessageSent }: MessageComposerPro
       sendMessage({
         type: 'send_message',
         to: recipient,
-        message_id: messageId
+        message_id: messageId,
+        body: messageText
       });
 
       // Call callback with message data for UI update
