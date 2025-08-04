@@ -9,21 +9,21 @@ export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
-  createSession(session: InsertSession): Promise<Session>;
+  createSession(sessionData: InsertSession): Promise<Session>;
   getSessionByToken(token: string): Promise<Session | undefined>;
   deleteSession(token: string): Promise<void>;
   createMessage(message: InsertMessage): Promise<Message>;
   getMessagesByRecipient(recipient: string): Promise<Message[]>;
   markMessageDelivered(messageId: string): Promise<void>;
   deleteMessage(messageId: string): Promise<void>;
-  sessionStore: session.SessionStore;
+  sessionStore: session.Store;
 }
 
 export class MemStorage implements IStorage {
   private users: Map<string, User>;
   private sessions: Map<string, Session>;
   private messages: Map<string, Message>;
-  public sessionStore: session.SessionStore;
+  public sessionStore: session.Store;
 
   constructor() {
     this.users = new Map();
@@ -58,8 +58,10 @@ export class MemStorage implements IStorage {
   async createSession(insertSession: InsertSession): Promise<Session> {
     const id = randomUUID();
     const session: Session = {
-      ...insertSession,
       id,
+      userId: insertSession.userId,
+      token: insertSession.token,
+      expiresAt: insertSession.expiresAt,
       createdAt: new Date(),
     };
     this.sessions.set(insertSession.token, session);

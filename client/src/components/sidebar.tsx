@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { NewMessageDialog } from "./new-message-dialog";
 import { Plus, Search, Settings, Wifi, WifiOff, Lock, Shield } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -19,9 +20,10 @@ interface SidebarProps {
   conversations: Conversation[];
   selectedConversation: Conversation | null;
   onSelectConversation: (conversation: Conversation) => void;
+  onStartConversation: (username: string) => void;
 }
 
-export function Sidebar({ conversations, selectedConversation, onSelectConversation }: SidebarProps) {
+export function Sidebar({ conversations, selectedConversation, onSelectConversation, onStartConversation }: SidebarProps) {
   const { user, logoutMutation } = useAuth();
   const { isConnected } = useWebSocket();
 
@@ -90,10 +92,7 @@ export function Sidebar({ conversations, selectedConversation, onSelectConversat
           />
         </div>
         
-        <Button className="w-full">
-          <Plus className="w-4 h-4 mr-2" />
-          New Message
-        </Button>
+        <NewMessageDialog onStartConversation={onStartConversation} />
       </div>
       
       {/* Conversations List */}

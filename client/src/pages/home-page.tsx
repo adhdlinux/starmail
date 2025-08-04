@@ -15,7 +15,7 @@ interface Conversation {
 
 export default function HomePage() {
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
-  const [conversations] = useState<Conversation[]>([
+  const [conversations, setConversations] = useState<Conversation[]>([
     {
       id: "1",
       username: "alice_bob",
@@ -37,6 +37,28 @@ export default function HomePage() {
     },
   ]);
 
+  const handleStartConversation = (username: string) => {
+    // Check if conversation already exists
+    const existingConversation = conversations.find(conv => conv.username === username);
+    
+    if (existingConversation) {
+      setSelectedConversation(existingConversation);
+      return;
+    }
+
+    // Create new conversation
+    const newConversation: Conversation = {
+      id: Date.now().toString(),
+      username,
+      lastMessage: undefined,
+      lastMessageTime: "now",
+      unreadCount: 0,
+    };
+
+    setConversations(prev => [newConversation, ...prev]);
+    setSelectedConversation(newConversation);
+  };
+
   return (
     <WebSocketProvider>
       <div className="min-h-screen bg-background flex">
@@ -44,6 +66,7 @@ export default function HomePage() {
           conversations={conversations}
           selectedConversation={selectedConversation}
           onSelectConversation={setSelectedConversation}
+          onStartConversation={handleStartConversation}
         />
         
         <div className="flex-1 flex flex-col">

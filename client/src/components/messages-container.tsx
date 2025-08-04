@@ -118,14 +118,14 @@ export function MessagesContainer({ conversation }: MessagesContainerProps) {
               isOwnMessage(message.sender) && "flex-row-reverse space-x-reverse"
             )}>
               {isOwnMessage(message.sender) && message.isDelivered && (
-                <CheckCheck className="w-3 h-3 text-green-500" title="Delivered and decrypted" />
+                <CheckCheck className="w-3 h-3 text-green-500" />
               )}
               <span className="text-xs text-muted-foreground">{message.timestamp}</span>
               <span className="text-sm font-medium text-foreground">
                 {isOwnMessage(message.sender) ? "You" : message.sender}
               </span>
               {!isOwnMessage(message.sender) && (
-                <Lock className="w-3 h-3 text-green-500" title="Message decrypted successfully" />
+                <Lock className="w-3 h-3 text-green-500" />
               )}
             </div>
             
