@@ -1,5 +1,6 @@
 import { useState, useRef } from "react";
 import { useWebSocket } from "@/hooks/use-websocket";
+import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -14,14 +15,16 @@ interface Attachment {
 
 interface MessageComposerProps {
   recipient: string;
+  onMessageSent?: (message: { id: string; content: string; timestamp: string }) => void;
 }
 
-export function MessageComposer({ recipient }: MessageComposerProps) {
+export function MessageComposer({ recipient, onMessageSent }: MessageComposerProps) {
   const [messageText, setMessageText] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [isEncrypting, setIsEncrypting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { sendMessage } = useWebSocket();
+  const { user } = useAuth();
 
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files;
@@ -48,7 +51,7 @@ export function MessageComposer({ recipient }: MessageComposerProps) {
     try {
       // Create message object
       const messageData = {
-        sender: "current_user", // This should come from auth context
+        sender: user?.username || "unknown",
         recipient,
         timestamp: new Date().toISOString(),
         subject: "",
@@ -74,14 +77,33 @@ export function MessageComposer({ recipient }: MessageComposerProps) {
       // Create binary message with format: sofk[AES-KEY]eofksofz[ENCRYPTED-ZIP]eofz
       const binaryMessage = ClientCrypto.createBinaryMessage(keyBuffer, encryptedData);
 
-      // Generate message ID and send via WebSocket
+      // Generate message ID and send via WebSocket with binary data
       const messageId = uuidv4();
+      
+      // Convert binary message to base64 for transmission
+      const binaryDataB64 = btoa(String.fromCharCode(...Array.from(new Uint8Array(binaryMessage))));
       
       sendMessage({
         type: "send_message",
         to: recipient,
         message_id: messageId,
+        binary_data: binaryDataB64,
       });
+
+      console.log(`Sending encrypted message to ${recipient}:`, messageId);
+
+      // Add message to UI immediately
+      if (onMessageSent) {
+        onMessageSent({
+          id: messageId,
+          content: messageText,
+          timestamp: new Date().toLocaleTimeString('en-US', { 
+            hour: 'numeric', 
+            minute: '2-digit',
+            hour12: true 
+          })
+        });
+      }
 
       // Clear form
       setMessageText("");

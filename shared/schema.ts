@@ -57,8 +57,7 @@ export type Message = typeof messages.$inferSelect;
 export const WebSocketMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("auth_request"),
-    username: z.string(),
-    password: z.string(),
+    sessionToken: z.string(),
   }),
   z.object({
     type: z.literal("auth_response"),
@@ -70,6 +69,7 @@ export const WebSocketMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("send_message"),
     to: z.string(),
     message_id: z.string(),
+    binary_data: z.string().optional(),
   }),
   z.object({
     type: z.literal("check_messages"),
@@ -88,6 +88,16 @@ export const WebSocketMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("webrtc_signal"),
     data: z.any(),
     target: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal("message_sent"),
+    message_id: z.string(),
+    filename: z.string(),
+    delivered: z.boolean(),
+  }),
+  z.object({
+    type: z.literal("error"),
+    message: z.string(),
   }),
 ]);
 

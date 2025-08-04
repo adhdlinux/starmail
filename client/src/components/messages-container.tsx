@@ -33,41 +33,46 @@ interface Conversation {
 
 interface MessagesContainerProps {
   conversation: Conversation;
+  messages: Message[];
+  setMessages: (messages: Message[]) => void;
 }
 
-export function MessagesContainer({ conversation }: MessagesContainerProps) {
+export function MessagesContainer({ conversation, messages, setMessages }: MessagesContainerProps) {
   const { user } = useAuth();
   const { lastMessage } = useWebSocket();
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "1",
-      sender: conversation.username,
-      content: "Hey! Just wanted to confirm our meeting tomorrow. The encrypted files are ready for transfer.",
-      timestamp: "2:14 PM",
-      isEncrypted: true,
-    },
-    {
-      id: "2", 
-      sender: user?.username || "You",
-      content: "Perfect! I'll have the documents ready. Everything will be transferred via WebRTC for maximum security.",
-      timestamp: "2:15 PM",
-      isEncrypted: true,
-      isDelivered: true,
-    },
-    {
-      id: "3",
-      sender: conversation.username,
-      content: "",
-      timestamp: "2:18 PM", 
-      isEncrypted: true,
-      attachment: {
-        name: "quarterly_report.pdf",
-        size: "2.4 MB",
-        type: "PDF Document",
-        transferProgress: 85,
-      },
-    },
-  ]);
+
+  // Handle incoming WebSocket messages
+  useEffect(() => {
+    if (lastMessage) {
+      switch (lastMessage.type) {
+        case 'incoming_message':
+          // Only add message if it's for this conversation
+          if (lastMessage.from === conversation.username) {
+            const newMessage: Message = {
+              id: lastMessage.message_id,
+              sender: lastMessage.from,
+              content: "Encrypted message received",
+              timestamp: new Date().toLocaleTimeString('en-US', { 
+                hour: 'numeric', 
+                minute: '2-digit',
+                hour12: true 
+              }),
+              isEncrypted: true,
+            };
+            setMessages([...messages, newMessage]);
+          }
+          break;
+        case 'message_sent':
+          // Update message delivery status
+          setMessages(messages.map(msg => 
+            msg.id === lastMessage.message_id 
+              ? { ...msg, isDelivered: lastMessage.delivered }
+              : msg
+          ));
+          break;
+      }
+    }
+  }, [lastMessage, conversation.username, messages, setMessages]);
 
   const getUserInitials = (username: string) => {
     return username.slice(0, 2).toUpperCase();

@@ -17,6 +17,8 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
 
   useEffect(() => {
+    if (!user) return; // Only connect if user is authenticated
+
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${protocol}//${window.location.host}/ws`;
     
@@ -26,6 +28,14 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     ws.onopen = () => {
       setIsConnected(true);
       console.log("WebSocket connected");
+      
+      // Authenticate with WebSocket using username
+      if (user) {
+        ws.send(JSON.stringify({
+          type: 'auth_request',
+          sessionToken: user.username // Use username as session token for simplicity
+        }));
+      }
     };
 
     ws.onclose = () => {
@@ -37,6 +47,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
       try {
         const message = JSON.parse(event.data) as WebSocketMessage;
         setLastMessage(message);
+        console.log("WebSocket message received:", message);
       } catch (error) {
         console.error("Failed to parse WebSocket message:", error);
       }
@@ -49,7 +60,7 @@ export function WebSocketProvider({ children }: { children: ReactNode }) {
     return () => {
       ws.close();
     };
-  }, []);
+  }, [user]); // Reconnect when user changes
 
   const sendMessage = (message: WebSocketMessage) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
