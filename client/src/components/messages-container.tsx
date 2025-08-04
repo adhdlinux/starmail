@@ -44,14 +44,17 @@ export function MessagesContainer({ conversation, messages, setMessages }: Messa
   // Handle incoming WebSocket messages
   useEffect(() => {
     if (lastMessage) {
+      console.log('Processing WebSocket message:', lastMessage);
+      
       switch (lastMessage.type) {
         case 'incoming_message':
           // Only add message if it's for this conversation
           if (lastMessage.from === conversation.username) {
+            console.log(`Adding message from ${lastMessage.from} to conversation with ${conversation.username}`);
             const newMessage: Message = {
               id: lastMessage.message_id,
               sender: lastMessage.from,
-              content: "Encrypted message received",
+              content: `Encrypted message from ${lastMessage.from}`,
               timestamp: new Date().toLocaleTimeString('en-US', { 
                 hour: 'numeric', 
                 minute: '2-digit',
@@ -60,19 +63,17 @@ export function MessagesContainer({ conversation, messages, setMessages }: Messa
               isEncrypted: true,
             };
             setMessages([...messages, newMessage]);
+            
+            // Request the actual message file
+            sendMessage({
+              type: 'fetch_message',
+              filename: lastMessage.filename
+            });
           }
-          break;
-        case 'message_sent':
-          // Update message delivery status
-          setMessages(messages.map(msg => 
-            msg.id === lastMessage.message_id 
-              ? { ...msg, isDelivered: lastMessage.delivered }
-              : msg
-          ));
           break;
       }
     }
-  }, [lastMessage, conversation.username, messages, setMessages]);
+  }, [lastMessage, conversation.username, messages, setMessages, sendMessage]);
 
   const getUserInitials = (username: string) => {
     return username.slice(0, 2).toUpperCase();
@@ -85,14 +86,6 @@ export function MessagesContainer({ conversation, messages, setMessages }: Messa
   const getGradientClass = () => {
     return "bg-gradient-to-br from-purple-500 to-pink-500";
   };
-
-  // Handle incoming WebSocket messages
-  useEffect(() => {
-    if (lastMessage?.type === 'incoming_message') {
-      // Add logic to handle incoming messages
-      console.log('Incoming message:', lastMessage);
-    }
-  }, [lastMessage]);
 
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-4">

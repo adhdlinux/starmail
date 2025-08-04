@@ -117,6 +117,7 @@ export function setupWebSocket(server: Server) {
         }));
 
         console.log(`User ${user.username} authenticated via WebSocket`);
+        console.log(`Active clients now:`, Array.from(authenticatedClients.values()).map(c => c.username));
       } catch (error) {
         console.error('Auth error:', error);
         ws.send(JSON.stringify({
@@ -177,6 +178,9 @@ export function setupWebSocket(server: Server) {
         const recipientClient = Array.from(authenticatedClients.values())
           .find(c => c.username === message.to);
         
+        console.log(`Looking for recipient ${message.to}. Online clients:`, 
+          Array.from(authenticatedClients.values()).map(c => c.username));
+        
         if (recipientClient && recipientClient.ws.readyState === WebSocket.OPEN) {
           recipientClient.ws.send(JSON.stringify({
             type: 'incoming_message',
@@ -184,9 +188,10 @@ export function setupWebSocket(server: Server) {
             message_id: message.message_id,
             filename
           }));
+          console.log(`Message sent from ${client.username} to ${message.to}`);
+        } else {
+          console.log(`Message queued: ${filename} from ${client.username} to ${message.to}`);
         }
-
-        console.log(`Message sent from ${client.username} to ${message.to}`);
       } catch (error) {
         console.error('Send message error:', error);
         ws.send(JSON.stringify({
