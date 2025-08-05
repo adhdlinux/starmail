@@ -1,0 +1,529 @@
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StarMail - Secure Messaging</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script>
+    tailwind.config = {
+        theme: {
+            extend: {
+                fontFamily: {
+                    'inter': ['Inter', 'sans-serif'],
+                },
+                colors: {
+                    'primary': '#2563EB',
+                    'secondary': '#64748B',
+                    'success': '#059669',
+                    'warning': '#D97706',
+                    'error': '#DC2626',
+                }
+            }
+        }
+    };
+    </script>
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .gradient-bg { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); }
+        .message-bubble { transition: all 0.2s ease; }
+        .message-bubble:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        .status-indicator { animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .webrtc-progress { transition: width 0.3s ease; }
+        .sidebar-nav { backdrop-filter: blur(10px); }
+    </style>
+</head>
+<body class="bg-gray-50 dark:bg-gray-900 font-inter">
+    
+    <!-- Authentication Screen (Initially Hidden) -->
+    <div id="auth-screen" class="min-h-screen gradient-bg flex items-center justify-center p-4">
+        <!-- @COMPONENT: AuthenticationForm [handles WebSocket auth with username*starmail format] -->
+        <div class="bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-8 w-full max-w-md">
+            <div class="text-center mb-8">
+                <div class="w-16 h-16 bg-primary rounded-2xl flex items-center justify-center mx-auto mb-4">
+                    <i class="fas fa-star text-white text-2xl"></i>
+                </div>
+                <h1 class="text-3xl font-bold text-gray-900 dark:text-white">StarMail</h1>
+                <p class="text-gray-600 dark:text-gray-300 mt-2">Secure End-to-End Encrypted Messaging</p>
+            </div>
+            
+            <form data-event="submit:handleAuthentication" class="space-y-6">
+                <!-- @STATE: isConnecting:boolean = false, authError:string = null -->
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Username</label>
+                    <div class="relative">
+                        <input 
+                            type="text" 
+                            data-bind="username" 
+                            placeholder="Enter username"
+                            class="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                            data-mock="true"
+                        />
+                        <span class="absolute right-3 top-3 text-gray-400 text-sm">*starmail</span>
+                    </div>
+                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">Format: username*starmail</p>
+                </div>
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Password</label>
+                    <input 
+                        type="password" 
+                        data-bind="password"
+                        placeholder="Enter password"
+                        class="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                        data-mock="true"
+                    />
+                </div>
+                
+                <!-- @STATE: WebSocket connection status indicator -->
+                <div class="flex items-center space-x-2 text-sm">
+                    <div class="w-2 h-2 bg-success rounded-full status-indicator"></div>
+                    <span class="text-gray-600 dark:text-gray-300">WebSocket Connected</span>
+                </div>
+                
+                <button 
+                    type="submit" 
+                    data-implementation="Should send auth_request WebSocket message with hashed password"
+                    class="w-full bg-primary hover:bg-blue-700 text-white font-medium py-3 rounded-lg transition-colors flex items-center justify-center"
+                >
+                    <i class="fas fa-lock mr-2"></i>
+                    Secure Login
+                </button>
+                
+                <div class="text-center">
+                    <p class="text-xs text-gray-500 dark:text-gray-400">
+                        <i class="fas fa-shield-alt mr-1"></i>
+                        End-to-end encrypted • No data stored unencrypted
+                    </p>
+                </div>
+            </form>
+        </div>
+        <!-- @END_COMPONENT: AuthenticationForm -->
+    </div>
+
+    <!-- Main Application Interface -->
+    <div id="main-app" class="min-h-screen bg-gray-50 dark:bg-gray-900 flex">
+        
+        <!-- Sidebar Navigation -->
+        <!-- @COMPONENT: Sidebar [navigation, user info, connection status] -->
+        <div class="w-80 bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 sidebar-nav">
+            <!-- User Profile Header -->
+            <div class="p-6 border-b border-gray-200 dark:border-gray-700">
+                <div class="flex items-center space-x-3">
+                    <div class="w-12 h-12 bg-primary rounded-full flex items-center justify-center">
+                        <span class="text-white font-semibold text-lg" data-bind="user.initials">JD</span>
+                    </div>
+                    <div class="flex-1">
+                        <h3 class="font-semibold text-gray-900 dark:text-white" data-bind="user.username">johndoe</h3>
+                        <p class="text-sm text-gray-500 dark:text-gray-400">*starmail</p>
+                    </div>
+                    <button class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
+                        <i class="fas fa-cog"></i>
+                    </button>
+                </div>
+                
+                <!-- Connection Status -->
+                <div class="mt-4 flex items-center space-x-2 text-sm">
+                    <div class="w-2 h-2 bg-success rounded-full"></div>
+                    <span class="text-gray-600 dark:text-gray-300">Connected & Encrypted</span>
+                </div>
+            </div>
+            
+            <!-- Search and Compose -->
+            <div class="p-4">
+                <div class="relative mb-4">
+                    <i class="fas fa-search absolute left-3 top-3 text-gray-400"></i>
+                    <input 
+                        type="text" 
+                        placeholder="Search conversations..."
+                        class="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white"
+                    />
+                </div>
+                
+                <button 
+                    data-event="click:openComposer"
+                    class="w-full bg-primary hover:bg-blue-700 text-white font-medium py-3 rounded-lg transition-colors flex items-center justify-center"
+                >
+                    <i class="fas fa-plus mr-2"></i>
+                    New Message
+                </button>
+            </div>
+            
+            <!-- Conversations List -->
+            <div class="flex-1 overflow-y-auto">
+                <!-- @MAP: conversations.map(conversation => ( -->
+                <div class="px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer border-l-4 border-transparent hover:border-primary transition-colors">
+                    <div class="flex items-center space-x-3">
+                        <div class="w-10 h-10 bg-gradient-to-br from-purple-500 to-pink-500 rounded-full flex items-center justify-center">
+                            <span class="text-white font-medium text-sm" data-mock="true">AB</span>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center justify-between">
+                                <h4 class="font-medium text-gray-900 dark:text-white truncate" data-mock="true">alice_bob</h4>
+                                <span class="text-xs text-gray-500 dark:text-gray-400" data-mock="true">2m</span>
+                            </div>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 truncate" data-mock="true">
+                                <i class="fas fa-lock text-success mr-1"></i>
+                                Encrypted message received
+                            </p>
+                        </div>
+                        <div class="w-2 h-2 bg-primary rounded-full"></div>
+                    </div>
+                </div>
+                
+                <div class="px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer border-l-4 border-transparent hover:border-primary transition-colors">
+                    <div class="flex items-center space-x-3">
+                        <div class="w-10 h-10 bg-gradient-to-br from-green-500 to-blue-500 rounded-full flex items-center justify-center">
+                            <span class="text-white font-medium text-sm" data-mock="true">CH</span>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center justify-between">
+                                <h4 class="font-medium text-gray-900 dark:text-white truncate" data-mock="true">charlie_h</h4>
+                                <span class="text-xs text-gray-500 dark:text-gray-400" data-mock="true">1h</span>
+                            </div>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 truncate" data-mock="true">
+                                <i class="fas fa-paperclip text-gray-400 mr-1"></i>
+                                Sent file attachment
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer border-l-4 border-transparent hover:border-primary transition-colors">
+                    <div class="flex items-center space-x-3">
+                        <div class="w-10 h-10 bg-gradient-to-br from-orange-500 to-red-500 rounded-full flex items-center justify-center">
+                            <span class="text-white font-medium text-sm" data-mock="true">DX</span>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center justify-between">
+                                <h4 class="font-medium text-gray-900 dark:text-white truncate" data-mock="true">diana_x</h4>
+                                <span class="text-xs text-gray-500 dark:text-gray-400" data-mock="true">3h</span>
+                            </div>
+                            <p class="text-sm text-gray-600 dark:text-gray-300 truncate" data-mock="true">
+                                Thanks for the secure update!
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                <!-- @END_MAP )) -->
+            </div>
+        </div>
+        <!-- @END_COMPONENT: Sidebar -->
+        
+        <!-- Main Chat Area -->
+        <div class="flex-1 flex flex-col">
+            
+            <!-- Chat Header -->
+            <!-- @COMPONENT: ChatHeader [recipient info, encryption status, WebRTC status] -->
+            <div class="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-6 py-4">
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center space-x-3">
+                        <div class="w-10 h-10 bg-gradient-to-br from-purple-500 to-pink-500 rounded-full flex items-center justify-center">
+                            <span class="text-white font-medium text-sm" data-mock="true">AB</span>
+                        </div>
+                        <div>
+                            <h2 class="font-semibold text-gray-900 dark:text-white" data-bind="currentConversation.recipient">alice_bob</h2>
+                            <p class="text-sm text-gray-500 dark:text-gray-400">*starmail</p>
+                        </div>
+                    </div>
+                    
+                    <div class="flex items-center space-x-4">
+                        <!-- Encryption Status -->
+                        <div class="flex items-center space-x-2 text-sm text-success">
+                            <i class="fas fa-shield-alt"></i>
+                            <span>AES-256 Encrypted</span>
+                        </div>
+                        
+                        <!-- WebRTC Status -->
+                        <!-- @STATE: webrtcConnectionStatus: 'connected' | 'connecting' | 'disconnected' -->
+                        <div class="flex items-center space-x-2 text-sm text-warning">
+                            <i class="fas fa-exchange-alt"></i>
+                            <span>WebRTC Ready</span>
+                        </div>
+                        
+                        <button class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
+                            <i class="fas fa-ellipsis-v"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <!-- @END_COMPONENT: ChatHeader -->
+            
+            <!-- Messages Area -->
+            <!-- @COMPONENT: MessagesContainer [displays encrypted messages, file transfers] -->
+            <div class="flex-1 overflow-y-auto p-6 space-y-4">
+                
+                <!-- Received Message -->
+                <div class="flex items-start space-x-3">
+                    <div class="w-8 h-8 bg-gradient-to-br from-purple-500 to-pink-500 rounded-full flex items-center justify-center">
+                        <span class="text-white font-medium text-xs" data-mock="true">AB</span>
+                    </div>
+                    <div class="flex-1">
+                        <div class="flex items-center space-x-2 mb-1">
+                            <span class="text-sm font-medium text-gray-900 dark:text-white" data-mock="true">alice_bob</span>
+                            <span class="text-xs text-gray-500 dark:text-gray-400" data-mock="true">2:14 PM</span>
+                            <i class="fas fa-lock text-success text-xs" title="Message decrypted successfully"></i>
+                        </div>
+                        <div class="bg-gray-100 dark:bg-gray-700 rounded-2xl rounded-tl-sm p-4 message-bubble">
+                            <p class="text-gray-900 dark:text-white" data-mock="true">
+                                Hey! Just wanted to confirm our meeting tomorrow. The encrypted files are ready for transfer.
+                            </p>
+                            <div class="mt-3 flex items-center text-xs text-gray-500 dark:text-gray-400">
+                                <i class="fas fa-key mr-1"></i>
+                                <span>Decrypted with unique AES-256 key</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Sent Message -->
+                <div class="flex items-start justify-end space-x-3">
+                    <div class="flex-1 flex flex-col items-end">
+                        <div class="flex items-center space-x-2 mb-1">
+                            <i class="fas fa-check-double text-success text-xs" title="Delivered and decrypted"></i>
+                            <span class="text-xs text-gray-500 dark:text-gray-400" data-mock="true">2:15 PM</span>
+                            <span class="text-sm font-medium text-gray-900 dark:text-white">You</span>
+                        </div>
+                        <div class="bg-primary text-white rounded-2xl rounded-tr-sm p-4 max-w-md message-bubble">
+                            <p data-mock="true">Perfect! I'll have the documents ready. Everything will be transferred via WebRTC for maximum security.</p>
+                            <div class="mt-3 flex items-center text-xs text-blue-100">
+                                <i class="fas fa-shield-alt mr-1"></i>
+                                <span>Encrypted & delivered securely</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="w-8 h-8 bg-primary rounded-full flex items-center justify-center">
+                        <span class="text-white font-medium text-xs" data-bind="user.initials">JD</span>
+                    </div>
+                </div>
+                
+                <!-- File Transfer Message -->
+                <div class="flex items-start space-x-3">
+                    <div class="w-8 h-8 bg-gradient-to-br from-purple-500 to-pink-500 rounded-full flex items-center justify-center">
+                        <span class="text-white font-medium text-xs" data-mock="true">AB</span>
+                    </div>
+                    <div class="flex-1">
+                        <div class="flex items-center space-x-2 mb-1">
+                            <span class="text-sm font-medium text-gray-900 dark:text-white" data-mock="true">alice_bob</span>
+                            <span class="text-xs text-gray-500 dark:text-gray-400" data-mock="true">2:18 PM</span>
+                            <i class="fas fa-exchange-alt text-warning text-xs" title="WebRTC transfer"></i>
+                        </div>
+                        <div class="bg-gray-100 dark:bg-gray-700 rounded-2xl rounded-tl-sm p-4 message-bubble">
+                            <div class="flex items-center space-x-3 mb-3">
+                                <div class="w-10 h-10 bg-blue-500 rounded-lg flex items-center justify-center">
+                                    <i class="fas fa-file-alt text-white"></i>
+                                </div>
+                                <div class="flex-1">
+                                    <p class="font-medium text-gray-900 dark:text-white" data-mock="true">quarterly_report.pdf</p>
+                                    <p class="text-sm text-gray-500 dark:text-gray-400" data-mock="true">2.4 MB • PDF Document</p>
+                                </div>
+                                <button class="bg-primary hover:bg-blue-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors">
+                                    <i class="fas fa-download mr-1"></i>
+                                    Download
+                                </button>
+                            </div>
+                            
+                            <!-- WebRTC Transfer Progress -->
+                            <!-- @STATE: transferProgress:number = 85 -->
+                            <div class="bg-gray-200 dark:bg-gray-600 rounded-full h-2 mb-2">
+                                <div class="bg-success h-2 rounded-full webrtc-progress" style="width: 85%" data-bind="transferProgress"></div>
+                            </div>
+                            <div class="flex justify-between text-xs text-gray-500 dark:text-gray-400">
+                                <span>Transferring via WebRTC...</span>
+                                <span data-mock="true">85%</span>
+                            </div>
+                            
+                            <div class="mt-3 flex items-center text-xs text-gray-500 dark:text-gray-400">
+                                <i class="fas fa-globe mr-1"></i>
+                                <span>Peer-to-peer encrypted transfer</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- System Message -->
+                <div class="flex justify-center">
+                    <div class="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg px-4 py-2">
+                        <div class="flex items-center space-x-2 text-sm text-yellow-800 dark:text-yellow-200">
+                            <i class="fas fa-info-circle"></i>
+                            <span data-mock="true">Message deleted from server after successful delivery</span>
+                        </div>
+                    </div>
+                </div>
+                
+            </div>
+            <!-- @END_COMPONENT: MessagesContainer -->
+            
+            <!-- Message Composer -->
+            <!-- @COMPONENT: MessageComposer [compose messages, attach files, encrypt and send] -->
+            <div class="bg-white dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 p-6">
+                <form data-event="submit:sendMessage" class="space-y-4">
+                    <!-- @STATE: attachments:File[] = [], isEncrypting:boolean = false -->
+                    
+                    <!-- File Attachments Preview -->
+                    <div id="attachments-preview" class="hidden space-y-2">
+                        <!-- @MAP: attachments.map(file => ( -->
+                        <div class="flex items-center space-x-3 bg-gray-50 dark:bg-gray-700 rounded-lg p-3">
+                            <div class="w-8 h-8 bg-blue-500 rounded flex items-center justify-center">
+                                <i class="fas fa-file text-white text-sm"></i>
+                            </div>
+                            <div class="flex-1">
+                                <p class="font-medium text-gray-900 dark:text-white text-sm" data-mock="true">document.pdf</p>
+                                <p class="text-xs text-gray-500 dark:text-gray-400" data-mock="true">1.2 MB</p>
+                            </div>
+                            <button type="button" class="text-gray-400 hover:text-error">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                        <!-- @END_MAP )) -->
+                    </div>
+                    
+                    <!-- Message Input -->
+                    <div class="flex items-end space-x-3">
+                        <div class="flex-1">
+                            <div class="relative">
+                                <textarea 
+                                    data-bind="messageText"
+                                    placeholder="Type your encrypted message..."
+                                    rows="3"
+                                    class="w-full px-4 py-3 border border-gray-300 dark:border-gray-600 rounded-xl resize-none focus:ring-2 focus:ring-primary focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
+                                    data-mock="true"
+                                ></textarea>
+                                
+                                <!-- Attachment Button -->
+                                <button 
+                                    type="button"
+                                    data-event="click:openFileSelector"
+                                    data-implementation="Should open file picker for attachments"
+                                    class="absolute bottom-3 left-3 text-gray-400 hover:text-primary transition-colors"
+                                >
+                                    <i class="fas fa-paperclip"></i>
+                                </button>
+                                
+                                <!-- Encryption Indicator -->
+                                <div class="absolute bottom-3 right-3 flex items-center space-x-1 text-xs text-success">
+                                    <i class="fas fa-lock"></i>
+                                    <span>AES-256</span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Send Button -->
+                        <button 
+                            type="submit"
+                            data-implementation="Should create .bin file with sofk[AES-KEY]eofksofz[ENCRYPTED-ZIP]eofz format"
+                            class="bg-primary hover:bg-blue-700 text-white p-3 rounded-xl transition-colors flex items-center justify-center"
+                        >
+                            <i class="fas fa-paper-plane"></i>
+                        </button>
+                    </div>
+                    
+                    <!-- Encryption Status -->
+                    <div class="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+                        <div class="flex items-center space-x-4">
+                            <span>
+                                <i class="fas fa-key mr-1 text-success"></i>
+                                Unique encryption key generated
+                            </span>
+                            <span>
+                                <i class="fas fa-server mr-1 text-warning"></i>
+                                No plaintext stored on server
+                            </span>
+                        </div>
+                        <div class="flex items-center space-x-1">
+                            <span>Ready to send via WebRTC</span>
+                            <i class="fas fa-check text-success"></i>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <!-- @END_COMPONENT: MessageComposer -->
+            
+        </div>
+        
+    </div>
+
+    <!-- Hidden File Input -->
+    <input type="file" id="file-input" multiple class="hidden" data-implementation="Handle file selection for attachments" />
+
+    <!-- JavaScript for Demo Interactions -->
+    <script>
+    (function() {
+        // TODO: Implement WebSocket connection and authentication
+        // TODO: Implement message encryption/decryption with AES-256
+        // TODO: Implement WebRTC signaling and file transfer
+        // TODO: Implement message queuing and delivery confirmation
+        
+        // Demo: Switch between auth and main app
+        const authScreen = document.getElementById('auth-screen');
+        const mainApp = document.getElementById('main-app');
+        
+        // Initially show main app for demo
+        authScreen.style.display = 'none';
+        mainApp.style.display = 'flex';
+        
+        // Demo: File attachment preview
+        const fileInput = document.getElementById('file-input');
+        const attachmentsPreview = document.getElementById('attachments-preview');
+        
+        document.addEventListener('click', function(e) {
+            if (e.target.closest('[data-event*="openFileSelector"]')) {
+                fileInput.click();
+            }
+        });
+        
+        fileInput.addEventListener('change', function(e) {
+            if (e.target.files.length > 0) {
+                attachmentsPreview.classList.remove('hidden');
+            }
+        });
+        
+        // Demo: Message sending animation
+        document.addEventListener('submit', function(e) {
+            if (e.target.closest('[data-event*="sendMessage"]')) {
+                e.preventDefault();
+                const button = e.target.querySelector('button[type="submit"]');
+                const originalHTML = button.innerHTML;
+                button.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+                button.disabled = true;
+                
+                setTimeout(() => {
+                    button.innerHTML = originalHTML;
+                    button.disabled = false;
+                    e.target.querySelector('textarea').value = '';
+                    attachmentsPreview.classList.add('hidden');
+                }, 1500);
+            }
+        });
+        
+        // Demo: WebRTC progress simulation
+        const progressBar = document.querySelector('.webrtc-progress');
+        if (progressBar) {
+            let progress = 85;
+            const interval = setInterval(() => {
+                progress += Math.random() * 5;
+                if (progress >= 100) {
+                    progress = 100;
+                    clearInterval(interval);
+                    setTimeout(() => {
+                        const container = progressBar.closest('.message-bubble');
+                        const statusText = container.querySelector('.text-xs:last-child span');
+                        if (statusText) {
+                            statusText.textContent = 'Transfer completed securely';
+                            statusText.previousElementSibling.className = 'fas fa-check mr-1 text-success';
+                        }
+                    }, 500);
+                }
+                progressBar.style.width = Math.min(progress, 100) + '%';
+                const percentText = progressBar.closest('.bg-gray-100, .bg-gray-700').querySelector('.text-xs span:last-child');
+                if (percentText) {
+                    percentText.textContent = Math.floor(progress) + '%';
+                }
+            }, 200);
+        }
+    })();
+    </script>
+</body>
+</html>
